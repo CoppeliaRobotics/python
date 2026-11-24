@@ -16,3 +16,92 @@ scene = Object(sim.handle_scene)
 self = Object(sim.handle_self)
 
 del sim
+
+# ---------------------------------------------------------------------------
+# Lua-module import hook
+#
+# In an embedded Python script CoppeliaSim's Lua modules are fetched through
+# the RPC object: rapi.module('simVision').  After `import sim` this hook makes
+# a plain `import simVision` work as well, for Lua modules that do not exist as
+# Python files:
+#
+#     import sim
+#     import simVision                 # equivalent to rapi.module('simVision')
+#     from simVision import show
+#
+# The finder is appended to sys.meta_path, so real Python modules always win:
+# it is only consulted for modules that no other finder could resolve.  It is
+# active only once an RPC object is known (`sim._setRapi(...)`, or a global
+# `rapi`, as set by the embedded launcher); otherwise imports fail normally.
+# ---------------------------------------------------------------------------
+import sys as _sys
+import types as _types
+from importlib import abc as _importlib_abc
+from importlib import util as _importlib_util
+
+_rapi = None
+
+
+def _setRapi(rapi):
+    """Internal: set the RPC object used by the Lua-module import hook."""
+    global _rapi
+    _rapi = rapi
+
+
+def _getRapi():
+    rapi = _rapi
+    if rapi is None:
+        main = _sys.modules.get('__main__')
+        rapi = getattr(main, 'rapi', None) if main is not None else None
+    return rapi
+
+
+class _LuaModuleLoader(_importlib_abc.Loader):
+    """Loader that exposes a Lua module (an RPC ModuleProxy) as a Python module."""
+
+    def __init__(self, proxy):
+        self._proxy = proxy
+
+    def create_module(self, spec):
+        proxy = self._proxy
+        module = _types.ModuleType(spec.name)
+
+        def __getattr__(name, _proxy=proxy):
+            if name.startswith('__') and name.endswith('__'):
+                raise AttributeError(name)
+            return getattr(_proxy, name)
+
+        def __dir__():
+            return dir(proxy)
+
+        module.__getattr__ = __getattr__
+        module.__dir__ = __dir__
+        return module
+
+    def exec_module(self, module):
+        pass
+
+
+class _LuaModuleFinder(_importlib_abc.MetaPathFinder):
+    """Resolves missing top-level modules through rapi.module(<name>)."""
+
+    def find_spec(self, fullname, path=None, target=None):
+        if '.' in fullname:
+            return None  # Lua modules are flat, not packages
+        rapi = _getRapi()
+        if rapi is None:
+            return None
+        try:
+            # Only claim modules that really exist on the Lua side: querying
+            # __moduleMember loads/validates the module there (and raises for
+            # unknown names), so `import doesNotExist` still fails normally.
+            rapi.call(None, '__moduleMember', fullname, [])
+            proxy = rapi.module(fullname)
+        except Exception:
+            return None
+        return _importlib_util.spec_from_loader(
+            fullname, _LuaModuleLoader(proxy))
+
+
+if not any(isinstance(finder, _LuaModuleFinder) for finder in _sys.meta_path):
+    _sys.meta_path.append(_LuaModuleFinder())

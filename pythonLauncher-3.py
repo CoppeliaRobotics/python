@@ -151,6 +151,10 @@ def __main():
     # sim.self.callFunction() - runs them in the thread coroutine where
     # sim.self:step()/yield() can actually suspend and resume.
     _globals["rapi"] = __pythonWrapper.rapi
+    # Make `import simVision` (etc.) resolve through rapi.module(); see the
+    # import hook at the end of sim/__init__.py.
+    if hasattr(sim, '_setRapi'):
+        sim._setRapi(__pythonWrapper.rapi)
     __pythonWrapper.registerCmdInterface()
     exec(compile(__args["userCode"], "coppeliaSim script", "exec"), _globals)
     __pythonWrapper.registerSysCalls()
