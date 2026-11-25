@@ -29,6 +29,11 @@ del sim
 #     import simVision                 # equivalent to rapi.module('simVision')
 #     from simVision import show
 #
+# Python identifiers cannot contain a dash, so a literal match is tried first
+# and then `_` is used as a stand-in for `-`:
+#
+#     import simIK_2                   # imports the Lua module 'simIK-2'
+#
 # The finder is appended to sys.meta_path, so real Python modules always win:
 # it is only consulted for modules that no other finder could resolve.  It is
 # active only once an RPC object is known (`sim._setRapi(...)`, or a global
@@ -91,16 +96,26 @@ class _LuaModuleFinder(_importlib_abc.MetaPathFinder):
         rapi = _getRapi()
         if rapi is None:
             return None
-        try:
-            # Only claim modules that really exist on the Lua side: querying
-            # __moduleMember loads/validates the module there (and raises for
-            # unknown names), so `import doesNotExist` still fails normally.
-            rapi.call(None, '__moduleMember', fullname, [])
-            proxy = rapi.module(fullname)
-        except Exception:
-            return None
-        return _importlib_util.spec_from_loader(
-            fullname, _LuaModuleLoader(proxy))
+
+        # A literal match wins; otherwise `_` stands for `-` (Python
+        # identifiers cannot contain a dash): `import simIK_2` -> 'simIK-2'.
+        lua_names = [fullname]
+        alt = fullname.replace('_', '-')
+        if alt != fullname:
+            lua_names.append(alt)
+
+        for lua_name in lua_names:
+            try:
+                # Only claim modules that really exist on the Lua side: querying
+                # __moduleMember loads/validates the module there (and raises for
+                # unknown names), so `import doesNotExist` still fails normally.
+                rapi.call(None, '__moduleMember', lua_name, [])
+                proxy = rapi.module(lua_name)
+            except Exception:
+                continue
+            return _importlib_util.spec_from_loader(
+                fullname, _LuaModuleLoader(proxy))
+        return None
 
 
 if not any(isinstance(finder, _LuaModuleFinder) for finder in _sys.meta_path):
