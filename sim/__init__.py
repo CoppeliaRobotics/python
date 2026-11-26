@@ -120,3 +120,58 @@ class _LuaModuleFinder(_importlib_abc.MetaPathFinder):
 
 if not any(isinstance(finder, _LuaModuleFinder) for finder in _sys.meta_path):
     _sys.meta_path.append(_LuaModuleFinder())
+
+# ---------------------------------------------------------------------------
+# Lazy Lua classes (same lazy exposure as lua/sim-2.lua)
+#
+# Lua's sim-2 module resolves sim.Path, sim.MoveToPose, sim.MoveToConfig, ...
+# on first access.  In Python those are Lua classes living in the Lua state, so
+# they are fetched through the RPC object on first access and cached on this
+# module:
+#
+#     import sim
+#     mo = sim.MoveToPose{...}          # Lua class -> LuaObjectProxy
+#     path = sim.Path{...}
+# ---------------------------------------------------------------------------
+_LAZY_LUA_CLASSES = {
+    'Motion': 'simMotion.Motion',
+    'MoveToConfig': 'simMotion.MoveToConfig',
+    'MoveToPose': 'simMotion.MoveToPose',
+    'RuckigPosition': 'simMotion.RuckigPosition',
+    'RuckigVelocity': 'simMotion.RuckigVelocity',
+    'TimeOptimalTrajectory': 'simMotion.TimeOptimalTrajectory',
+}
+
+
+def __getattr__(name):
+    if name == 'Path':
+        rapi = _getRapi()
+        if rapi is None:
+            raise AttributeError(
+                "'Path' requires an RPC connection (e.g. an embedded script)")
+        # The Lua 'Path' module returns the class itself (not a module table),
+        # so invoke the module table: __moduleCall on the module name.
+        proxy = rapi.module('Path')
+
+        def Path(*args):
+            return proxy._invoke((), args)
+
+        value = Path
+    else:
+        spec = _LAZY_LUA_CLASSES.get(name)
+        if spec is None:
+            raise AttributeError(f"module 'sim' has no attribute {name!r}")
+        rapi = _getRapi()
+        if rapi is None:
+            raise AttributeError(
+                f"{name!r} requires an RPC connection (e.g. an embedded script)")
+        module_name, _, class_name = spec.rpartition('.')
+        value = getattr(rapi.module(module_name), class_name)
+
+    # Cache on the module, like Lua's sim-2 does (rawset(sim, k, class)).
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_LAZY_LUA_CLASSES) | {'Path'})
