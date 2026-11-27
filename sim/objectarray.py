@@ -8,14 +8,14 @@ from . import const as sim
 class ObjectArray:
     CBOR_TAG = 4294999998
 
-    def __init__(self, arg: Any, count: int | None = None):
+    def __init__(self, arg: Any, count: int | None = None, *, callMethod=None):
         from .object import Object
 
         if isinstance(arg, str):
-            arg = Object(sim.handle_scene).getObject(arg)
+            arg = Object(sim.handle_scene, callMethod=callMethod).getObject(arg)
 
         if isinstance(arg, int):
-            arg = Object(arg)
+            arg = Object(arg, callMethod=callMethod)
 
         if isinstance(arg, tuple):
             arg = list(arg)
@@ -25,13 +25,17 @@ class ObjectArray:
             for i in range(n):
                 v = arg[i]
                 if isinstance(v, Object):
+                    if callMethod is not None:
+                        v._callMethod_local = callMethod
                     continue
                 if v == -1 or v is None:
                     arg[i] = None
                 else:
-                    arg[i] = Object(v)
+                    arg[i] = Object(v, callMethod=callMethod)
 
         if isinstance(arg, Object):
+            if callMethod is not None:
+                arg._callMethod_local = callMethod
             # implicit object array (argument = first object of the array)
             object.__setattr__(self, '_object0', arg)
             assert self[0] == arg, (
@@ -43,6 +47,7 @@ class ObjectArray:
             count = count if count is not None else len(arg)
 
         object.__setattr__(self, '_count', count)
+        object.__setattr__(self, '_callMethod_local', callMethod)
 
     def __getitem__(self, k: int) -> Any:
         if not isinstance(k, int):
@@ -53,8 +58,10 @@ class ObjectArray:
             # implicit object array: traverse siblings by name
             if k >= 0:
                 from .object import Object
+                callMethod = getattr(self, '_callMethod_local', None)
                 parent = object0.parent
-                siblings = parent.children if parent else Object(sim.handle_scene).orphans
+                siblings = parent.children if parent else Object(
+                    sim.handle_scene, callMethod=callMethod).orphans
                 name = object0.name
                 for child in siblings:
                     if child.name == name:
@@ -105,9 +112,11 @@ class ObjectArray:
             return count
 
         from .object import Object
+        callMethod = getattr(self, '_callMethod_local', None)
         object0 = self._object0
         parent = object0.parent
-        siblings = parent.children if parent else Object(sim.handle_scene).orphans
+        siblings = parent.children if parent else Object(
+            sim.handle_scene, callMethod=callMethod).orphans
         name = object0.name
         return sum(1 for child in siblings if child.name == name)
 
@@ -118,9 +127,9 @@ class ObjectArray:
         return cbor2.CBORTag(self.CBOR_TAG, self.tolist())
 
     @staticmethod
-    def fromcbor(tag: cbor2.CBORTag):
+    def fromcbor(tag: cbor2.CBORTag, callMethod=None):
         if tag.tag == ObjectArray.CBOR_TAG:
-            return ObjectArray(tag.value)
+            return ObjectArray(tag.value, callMethod=callMethod)
 
     @staticmethod
     def isobjectarray(o: Any) -> bool:

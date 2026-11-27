@@ -33,7 +33,7 @@ class FunctionsProxy:
         if name.startswith('_'):
             raise AttributeError(name)
         obj = self._object
-        return lambda *args: obj._callMethod(obj.handle, 'callFunction', '@' + name, *args)
+        return lambda *args: obj._call(obj.handle, 'callFunction', '@' + name, *args)
 
     def __getitem__(self, name: str) -> Callable:
         return getattr(self, name)

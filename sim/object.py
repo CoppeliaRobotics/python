@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 propertyInfo = {}  # cache for property info, by object type
 
-LOCAL_ATTRS = ('_properties', '_handle', '_type')
+LOCAL_ATTRS = ('_properties', '_handle', '_type', '_callMethod_local')
 
 
 class Object:
@@ -22,13 +22,35 @@ class Object:
 
     _callMethod = None
 
-    def __init__(self, handle: int):
+    def __init__(self, handle: int, *, callMethod: Callable | None = None):
         if isinstance(handle, Object):
             handle = handle.handle
         assert isinstance(handle, int)
         self._properties = None
         self._handle = handle
         self._type = ''
+        # Per-instance RPC entry point. Objects returned by a ZMQRemoteAPI
+        # client set this to that client's `call` (see ZMQRemoteAPI._tag_hook),
+        # so that their properties/methods are routed through it; when the
+        # keyword argument is omitted it defaults to the class-wide entry
+        # point, exactly as before.
+        self._callMethod_local = callMethod if callMethod is not None else Object._callMethod
+
+    def _call(self, handle: int, method: str, *args: Any) -> Any:
+        """Invoke `method` through this instance's RPC entry point.
+
+        Falls back to the class-wide `_callMethod` when the instance was created
+        before that class attribute was set (e.g. the module-level sim.app /
+        sim.scene / sim.self, created at import time).
+        """
+        fn = getattr(self, '_callMethod_local', None)
+        if fn is None:
+            fn = Object._callMethod
+        if fn is None:
+            raise RuntimeError(
+                'no RPC entry point configured for this sim.Object; pass '
+                'callMethod=... to the constructor or set sim.Object._callMethod')
+        return fn(handle, method, *args)
 
     def __eq__(self, other):
         if not isinstance(other, Object):
@@ -53,17 +75,17 @@ class Object:
         if self._properties: return
 
         if self._handle == sim.handle_self:
-            self._handle = Object._callMethod(self._handle, 'getLongProperty', 'handle')
+            self._handle = self._call(self._handle, 'getLongProperty', 'handle')
 
         handle = self._handle
 
-        self._type = Object._callMethod(handle, 'getStringProperty', 'type')
+        self._type = self._call(handle, 'getStringProperty', 'type')
 
         self._properties = PropertyGroup(self)
 
         # TODO: add _methods local property
 
-        namespaces = Object._callMethod(handle, 'getStringArrayProperty', 'metaInfo.namespaces')
+        namespaces = self._call(handle, 'getStringArrayProperty', 'metaInfo.namespaces')
         for ns in namespaces:
             ft = None
             if ns in ('refs', 'origRefs'):
@@ -111,7 +133,7 @@ class Object:
         return self._type
 
     def isValid(self) -> bool:
-        return self._callMethod(self.handle, 'isValid')
+        return self._call(self.handle, 'isValid')
 
     def getFunctions(self) -> 'FunctionsProxy':
         """
@@ -142,7 +164,7 @@ class Object:
         if pname in propertyInfo[self.type]:
             ptype, pflags, descr = propertyInfo[self.type][pname]
         else:
-            ptype, pflags, descr = self._callMethod(self.handle, 'getPropertyInfo', pname, opts or {})
+            ptype, pflags, descr = self._call(self.handle, 'getPropertyInfo', pname, opts or {})
             if ptype is not None and (pflags & sim.propertyinfo_removable) == 0:
                 # removable properties must not be cached:
                 propertyInfo[self.type][pname] = (ptype, pflags, descr)
