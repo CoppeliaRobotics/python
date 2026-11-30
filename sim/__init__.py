@@ -1,3 +1,48 @@
+import importlib.metadata
+import re
+
+
+def _check_cbor2_version() -> None:
+    try:
+        import cbor2
+    except ImportError as exc:
+        raise ImportError(
+            'The CoppeliaSim Python API requires cbor2 >= 6.0.0, but cbor2 is not installed.\n'
+            'Install it with: python3 -m pip install "cbor2>=6.0.0"'
+        ) from exc
+
+    try:
+        version = importlib.metadata.version('cbor2')
+    except importlib.metadata.PackageNotFoundError:
+        version = 'unknown'
+
+    match = re.match(r'(\d+)\.(\d+)', version)
+    if match is not None and (int(match.group(1)), int(match.group(2))) < (6, 0):
+        raise ImportError(
+            'The CoppeliaSim Python API requires cbor2 >= 6.0.0 '
+            f'(found cbor2 {version}).\n'
+            'Upgrade it with: python3 -m pip install --upgrade "cbor2>=6.0.0"'
+        )
+
+    # cbor2 5.x uses tag_hook(decoder, tag) and has no encoders= argument.
+    # If the distribution cannot report its version, verify the API instead.
+    if match is None:
+        import inspect
+        try:
+            loads_params = inspect.signature(cbor2.loads).parameters
+            dumps_params = inspect.signature(cbor2.dumps).parameters
+        except (TypeError, ValueError):
+            return
+        if 'immutable' not in loads_params or 'encoders' not in dumps_params:
+            raise ImportError(
+                'The CoppeliaSim Python API requires cbor2 >= 6.0.0 '
+                f'(found an incompatible cbor2: {version}).\n'
+                'Install it with: python3 -m pip install --upgrade "cbor2>=6.0.0"'
+            )
+
+
+_check_cbor2_version()
+
 from .propertygroup import PropertyGroup
 from .object import Object
 from .objectarray import ObjectArray
