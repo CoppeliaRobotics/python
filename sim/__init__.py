@@ -1,5 +1,15 @@
 import importlib.metadata
 import re
+import sys
+
+
+def _check_python_version() -> None:
+    if sys.version_info < (3, 12):
+        raise ImportError(
+            'The CoppeliaSim Python API requires Python 3.12 or newer '
+            f'(running Python {sys.version.split()[0]} at {sys.executable}).\n'
+            'Please use a Python 3.12+ interpreter.'
+        )
 
 
 def _check_cbor2_version() -> None:
@@ -41,7 +51,9 @@ def _check_cbor2_version() -> None:
             )
 
 
-_check_cbor2_version()
+if not hasattr(__import__('builtins'), '_GENERATING_ENUMS_PY'):
+    _check_python_version()
+    _check_cbor2_version()
 
 from .propertygroup import PropertyGroup
 from .object import Object
