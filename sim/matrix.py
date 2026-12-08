@@ -1,5 +1,6 @@
 import cbor2
 import numpy as np
+from typing import overload
 
 
 class Matrix(np.ndarray):
@@ -58,7 +59,16 @@ class Matrix(np.ndarray):
         return arr.reshape((rows, cols), order='C').view(Matrix)
 
 
-def Vector(n: int, data: list[float] | None = None):
+@overload
+def Vector(data: list[float], /) -> Matrix: ...
+@overload
+def Vector(n: int, data: list[float] | None = None) -> Matrix: ...
+
+def Vector(n: int | list[float], data: list[float] | None = None) -> Matrix:
+    if isinstance(n, list):
+        if data is not None:
+            raise TypeError("Vector(data) takes no second argument")
+        n, data = len(n), n
     if data is None:
-        data = [0.] * n
+        data = [0.0] * n
     return Matrix(n, 1, data)
