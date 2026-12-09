@@ -1,23 +1,33 @@
 import cbor2
 import numpy as np
-from typing import overload
+from typing import overload, cast, Literal
+
+
+# Local aliases mirroring numpy's internal typing helpers, so we don't
+# depend on numpy._typing (private API).
+_OrderKACF = Literal['K', 'A', 'C', 'F', None]
+_OrderACF = Literal['A', 'C', 'F']
 
 
 class Matrix(np.ndarray):
     CBOR_TAG = 40  # RFC8746 multi-dimensional array tag
 
-    def __new__(cls, *args, dtype=float):
+    def __new__(cls, *args, dtype=float, order: _OrderKACF = 'C'):
         if len(args) == 1:
             # Matrix(data)  — anything np.asarray understands
-            arr = np.asarray(args[0], dtype=dtype)
+            arr = np.asarray(args[0], dtype=dtype, order=order)
         elif len(args) == 3:
-            # Matrix(rows, cols, flatDataRowMajor)
+            # Matrix(rows, cols, flatData)
             rows, cols, flat = args
-            arr = np.asarray(flat, dtype=dtype).reshape(rows, cols, order='C')
+            # reshape only supports 'A'/'C'/'F'. 'K'/'None' have no meaning
+            # for a flat input (there's no source layout to preserve), so
+            # fall back to 'C'.
+            reshape_order = cast(_OrderACF, 'C' if order in (None, 'K') else order)
+            arr = np.asarray(flat, dtype=dtype).reshape(rows, cols, order=reshape_order)
         else:
             raise TypeError(
                 f'Matrix() takes 1 or 3 positional arguments '
-                f'(data | rows, cols, flatDataRowMajor); got {len(args)}'
+                f'(data | rows, cols, flatData); got {len(args)}'
             )
         return arr.view(cls)
 
