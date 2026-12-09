@@ -1,12 +1,17 @@
 '''luaExec
 sim = require'sim-2'
-if (not sim.app.customData.pythonSandboxRestartInfo) or (sim.app.customData.pythonSandboxRestartInfo.session ~= sim.app.sessionId) then
-    sim.app.customData.pythonSandboxRestartInfo = {session = sim.app.sessionId, last = -20.0}
-else
-    sim.app.customData.pythonSandboxRestartInfo = {session = sim.app.sessionId, last = sim.app.systemTime}
+local info = sim.app.customData.pythonSandboxRestartInfo
+if (not info) or (info.session ~= sim.app.sessionId) then
+    info = {session = sim.app.sessionId, last = -20.0}
+    sim.app.customData.pythonSandboxRestartInfo = info
 end
-sim.self.restartOnError = (sim.app.systemTime > sim.app.customData.pythonSandboxRestartInfo.last + 5.0)
-if not sim.self.restartOnError then
+
+sim.self.restartOnError = (sim.app.systemTime > info.last + 5.0)
+
+if sim.self.restartOnError then
+    info.last = sim.app.systemTime
+    sim.app.customData.pythonSandboxRestartInfo = info
+else
     sim.app:logWarn("Too many restarts detected, script's restartOnError is now turned off")
 end
 '''
