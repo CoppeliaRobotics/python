@@ -2,29 +2,41 @@ import cbor2
 import numpy as np
 
 
-class Color(np.ndarray):
-    """
-    RGB color (3 floats in [0, 1]).
-
-    On the wire the Lua side represents a color as tag 4294970000 with a 4-byte
-    RGBA8 payload (see sim/Color.lua's Color:__tocbor and sim/cbor.lua's tag
-    handler, which decodes the bytes with unpackUInt8Table). The Python API is
-    RGB, so alpha is implicitly 1.0 when encoding and dropped when decoding.
-    """
-
+class Color:
+    __slots__ = ('_data',)                      # no __dict__ ⇒ no new attrs
     CBOR_TAG = 4294970000
 
     def __new__(cls, data):
-        assert len(data) == 3
-        return np.asarray(data, dtype=float).view(cls)
+        data = list(data)
+        if len(data) == 3:
+            data.append(1.0)
+        arr = np.asarray(data, dtype=float).ravel()
+        if arr.size != 4:
+            raise ValueError(f"Color needs 4 values, got {arr.size}")
 
-    def __repr__(self):
-        return f'sim.Color({self.ravel().tolist()})'
+        arr = arr.copy()                        # own the buffer
+        arr.flags.writeable = False             # freeze in place
+        obj = object.__new__(cls)
+        object.__setattr__(obj, '_data', arr)
+        return obj
+        # NB: __init__ is not defined. object.__init__ is a no-op and Python
+        # tolerates the extra `data` arg because __new__ is overridden.
+
+    # ---- immutability guards ---------------------------------------------
+    def __setattr__(self, name, value):
+        raise AttributeError(f"{type(self).__name__} is immutable")
+
+    def __delattr__(self, name):
+        raise AttributeError(f"{type(self).__name__} is immutable")
+
+    # ---- pickle / cbor ---------------------------------------------------
+    def __reduce__(self):
+        return (type(self), (self._data.tolist(),))
 
     def __cbor__(self):
-        rgb = np.clip(np.asarray(self.ravel(order='C'), dtype=float), 0.0, 1.0)
-        r, g, b = (np.rint(rgb * 255.0)).astype(np.uint8).tolist()
-        return cbor2.CBORTag(Color.CBOR_TAG, bytes((r, g, b, 255)))
+        rgba = np.clip(np.asarray(self._data.ravel(order='C'), dtype=float), 0.0, 1.0)
+        r, g, b, a = (np.rint(rgba * 255.0)).astype(np.uint8).tolist()
+        return cbor2.CBORTag(Color.CBOR_TAG, bytes((r, g, b, a)))
 
     @staticmethod
     def fromcbor(tag: cbor2.CBORTag):
@@ -40,3 +52,41 @@ class Color(np.ndarray):
                               dtype=float).view(Color)
         # older peers may send a list of (3 or 4) floats
         return np.asarray(list(value)[:3], dtype=float).view(Color)
+
+    # ---- identity / containers -------------------------------------------
+    def __repr__(self):
+        return f'sim.Color({self._data.tolist()})'
+
+    def __len__(self):
+        return 4
+
+    def __iter__(self):
+        return iter(self._data.tolist())
+
+    def __getitem__(self, i):
+        return self._data[i]
+
+    def __array__(self, dtype=None, copy=None):
+        # Returns a read-only view; callers needing a mutable array copy.
+        arr = np.asarray(self._data, dtype=dtype)
+        return np.array(arr, copy=True) if copy else arr
+
+    def __eq__(self, other):
+        if isinstance(other, Color):
+            return tuple(self._data) == tuple(other._data)
+        return NotImplemented
+
+    def __hash__(self):
+        return hash(tuple(self._data))
+
+    # ---- data / copy -----------------------------------------------------
+    def data(self):
+        return self._data.tolist()
+
+    def copy(self):
+        # Immutable ⇒ identity copy is safe and idiomatic.
+        return self
+
+    def tovector(self):
+        from .matrix import Vector
+        return Vector(self.data())
