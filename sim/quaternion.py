@@ -104,6 +104,10 @@ class Quaternion:
         """Return the 4 floats in (qx, qy, qz, qw) order."""
         return self._data.tolist()
 
+    def getdata(self):
+        """Return the 4 floats in (qx, qy, qz, qw) order."""
+        return self._data.tolist()
+
     def copy(self):
         # Immutable ⇒ identity copy is safe and idiomatic.
         return self

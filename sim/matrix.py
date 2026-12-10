@@ -68,6 +68,9 @@ class Matrix(np.ndarray):
                 f'{rows}x{cols} matrix')
         return arr.reshape((rows, cols), order='C').view(Matrix)
 
+    def getdata(self):
+        return self.ravel(order='C').tolist()
+
 
 @overload
 def Vector(data: list[float], /) -> Matrix: ...
