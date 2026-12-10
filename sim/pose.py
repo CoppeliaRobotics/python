@@ -2,26 +2,56 @@ import cbor2
 import numpy as np
 
 
+def _vals(x):
+    """Extract float values from a Vector, Quaternion, or array-like as a list."""
+    if isinstance(x, (list, tuple)):
+        return list(x)
+    tolist = getattr(x, 'tolist', None)
+    if callable(tolist):
+        return list(tolist())
+    data = getattr(x, 'data', None)
+    if callable(data):
+        return list(data())
+    return list(x)
+
+
 class Pose:
-    __slots__ = ('_data',)
+    __slots__ = ('_t', '_q')
     CBOR_TAG = 4294980500
 
-    def __new__(cls, data):
-        arr = np.asarray(data, dtype=float).ravel()
-        if arr.size != 7:
-            raise ValueError(f"Pose needs 7 values, got {arr.size}")
-        arr = arr.copy()
-        arr.flags.writeable = False
+    def __new__(cls, t, q=None):
+        from .matrix import Vector
+        from .quaternion import Quaternion
+
+        if q is None:
+            # single 7D vector/table, like Lua Pose:initialize(t)
+            arr = np.asarray(t, dtype=float).ravel()
+            if arr.size != 7:
+                raise ValueError(f"Pose needs 7 values, got {arr.size}")
+            t_list = arr[:3].tolist()
+            q_list = arr[3:].tolist()
+        else:
+            # explicit (t, q) form, like Lua Pose:initialize(t, q)
+            t_list = np.asarray(t, dtype=float).ravel().tolist()
+            q_list = np.asarray(q, dtype=float).ravel().tolist()
+            if len(t_list) != 3:
+                raise ValueError(f"Pose translation needs 3 values, got {len(t_list)}")
+            if len(q_list) != 4:
+                raise ValueError(f"Pose rotation needs 4 values, got {len(q_list)}")
+
         obj = object.__new__(cls)
-        object.__setattr__(obj, '_data', arr)
+        object.__setattr__(obj, '_t', Vector(3, t_list))
+        object.__setattr__(obj, '_q', Quaternion(q_list))
         return obj
 
     @classmethod
     def _from_tq(cls, t, q):
-        return cls(np.concatenate([
-            np.asarray(t, dtype=float).reshape(3),
-            np.asarray(q, dtype=float).reshape(4),
-        ]))
+        from .matrix import Vector
+        from .quaternion import Quaternion
+        obj = object.__new__(cls)
+        object.__setattr__(obj, '_t', Vector(3, _vals(t)))
+        object.__setattr__(obj, '_q', Quaternion(_vals(q)))
+        return obj
 
     # ---- immutability guards ---------------------------------------------
     def __setattr__(self, name, value):
@@ -32,10 +62,10 @@ class Pose:
 
     # ---- pickle / cbor ---------------------------------------------------
     def __reduce__(self):
-        return (type(self), (self._data.tolist(),))
+        return (type(self), (self.data(),))
 
     def __cbor__(self):
-        return cbor2.CBORTag(Pose.CBOR_TAG, self._data.tolist())
+        return cbor2.CBORTag(Pose.CBOR_TAG, self.data())
 
     @staticmethod
     def fromcbor(tag: cbor2.CBORTag):
@@ -44,45 +74,50 @@ class Pose:
 
     # ---- identity / containers -------------------------------------------
     def __repr__(self):
-        return f'sim.Pose({self._data.tolist()})'
+        return f'sim.Pose({self.data()})'
 
     def __len__(self):
         return 7
 
     def __iter__(self):
-        return iter(self._data.tolist())
+        return iter(self.data())
 
     def __getitem__(self, i):
-        return self._data[i]
+        return self.data()[i]
 
     def __array__(self, dtype=None, copy=None):
-        arr = np.asarray(self._data, dtype=dtype)
+        arr = np.asarray(self.data(), dtype=dtype)
         return np.array(arr, copy=True) if copy else arr
 
     def __eq__(self, other):
         if isinstance(other, Pose):
-            return tuple(self._data) == tuple(other._data)
+            return tuple(self.data()) == tuple(other.data())
         return NotImplemented
 
     def __hash__(self):
-        return hash(tuple(self._data))
+        return hash(tuple(self.data()))
 
     # ---- accessors -------------------------------------------------------
     @property
     def t(self):
-        """Translation as a fresh (3,) array — safe to mutate downstream."""
-        return self._data[:3].copy()
+        """Translation as a Vector (copy)."""
+        from .matrix import Vector
+        return Vector(_vals(self._t))
 
     @property
     def q(self):
-        """Rotation as a fresh Quaternion (immutable)."""
+        """Rotation as a Quaternion (copy)."""
         from .quaternion import Quaternion
-        return Quaternion(self._data[3:])
+        return Quaternion(_vals(self._q))
 
     # ---- data / copy -----------------------------------------------------
     def data(self):
         """Return the 7 floats in (tx, ty, tz, qx, qy, qz, qw) order."""
-        return self._data.tolist()
+        return self._t.getdata() + self._q.data()
+
+    def getdata(self):
+        """Return the 7 floats in (tx, ty, tz, qx, qy, qz, qw) order."""
+        return self._t.getdata() + self._q.data()
 
     def copy(self):
         return self
