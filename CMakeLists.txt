@@ -24,7 +24,7 @@ add_custom_command(
         --param _GENERATING_ENUMS_PY=1
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     DEPENDS
-        ${COPPELIASIM_INCLUDE_DIR}/sim/objects.xml
+        ${COPPELIASIM_INCLUDE_DIR}/sim/enums.xml
         ${CMAKE_CURRENT_SOURCE_DIR}/templates/sim/enums.py.in
         ${CMAKE_CURRENT_SOURCE_DIR}/sim/apidoc.py
         ${CMAKE_CURRENT_SOURCE_DIR}/pycpp.py
