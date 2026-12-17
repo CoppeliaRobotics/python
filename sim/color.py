@@ -43,15 +43,16 @@ class Color:
         if tag.tag != Color.CBOR_TAG:
             return None
         value = tag.value
+        if isinstance(value, memoryview):
+            value = value.tobytes()
         if isinstance(value, (bytes, bytearray)) and len(value) >= 3:
             # Lua's RGBA8 payload (4 bytes incl. alpha)
-            return np.asarray([c / 255.0 for c in value[:3]], dtype=float).view(Color)
+            return Color([c / 255.0 for c in value[:4]])
         if isinstance(value, str) and len(value) >= 3:
             # a text-decoded byte string (should cbor2 ever hand us one)
-            return np.asarray([ord(c) / 255.0 for c in value[:3]],
-                              dtype=float).view(Color)
+            return Color([ord(c) / 255.0 for c in value[:4]])
         # older peers may send a list of (3 or 4) floats
-        return np.asarray(list(value)[:3], dtype=float).view(Color)
+        return Color(list(value)[:4])
 
     # ---- identity / containers -------------------------------------------
     def __repr__(self):
