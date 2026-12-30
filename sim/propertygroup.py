@@ -69,16 +69,7 @@ class PropertyGroup:
         prefix = self._opts.get('prefix', '')
         if prefix != '':
             prefix += '.'
-        props: set[str] = set()
-        for i in range(100000):
-            pname, pclass = obj.getPropertyName(i, {'prefix': prefix})
-            if not pname: break
-            pname = pname[len(prefix):]
-            import re
-            pname2 = re.sub(r'\..*', '', pname)
-            if pname == pname2:
-                props.add(pname)
-        return sorted(props)
+        return sorted(obj.getPropertyNames({'prefix': prefix}))
 
     def registerLocalProperty(
             self,
