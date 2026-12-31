@@ -206,9 +206,9 @@ def __getattr__(name):
         if rapi is None:
             raise AttributeError(
                 "'Path' requires an RPC connection (e.g. an embedded script)")
-        # The Lua 'Path' module returns the class itself (not a module table),
-        # so invoke the module table: __moduleCall on the module name.
-        proxy = rapi.module('Path')
+        # The Lua 'sim.Path' module returns the class itself (not a module
+        # table), so invoke the module table: __moduleCall on the module name.
+        proxy = rapi.module('sim.Path')
 
         def Path(*args):
             return proxy._invoke((), args)
